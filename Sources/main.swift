@@ -17,7 +17,7 @@ func L(_ key: String, _ args: CVarArg...) -> String {
 }
 
 var kAppName: String { L("app.name") }
-let kVersion = "1.4.1"
+let kVersion = "1.5.0"
 let kLoginLabel = "com.weiqi.switchime"
 let kDefaultHotkey = 0
 let kPresetSchemaVersion = 2   // 1.1 起快捷键全部改为 Control 组合
@@ -148,7 +148,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var current: InputSourceInfo?
     private var lastSeenID: String?
     private var pollTimer: Timer?
-    private var reassertWork: DispatchWorkItem?
     private var cycleAnchor: String?   // 上一次成功切换到的输入法，当前输入法不在列表里时兜底
     private var hotkeyRegistered = false
     private let selfTestMode = CommandLine.arguments.contains("--self-test")
@@ -240,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 按 id 切换。输入源可能在菜单打开后被删除，所以每次都重新解析，
     /// 失败也只是返回错误码，不会崩溃。
     private func switchTo(_ id: String) {
+        let previousApp = NSWorkspace.shared.frontmostApplication
         let status = TIS.select(id: id)
         guard status == noErr else {
             NSLog("SwitchIME: TISSelectInputSource 失败 status=\(status) target=\(id)")
@@ -254,24 +254,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             current = now
         }
         updateTitle()
-        scheduleReassert(id)
-    }
 
-    /// 再选一次同一个输入源。
-    ///
-    /// 第三方 IME（微信输入法、搜狗等）偶发「全局输入源已经切过去、但当前 App 的输入上下文
-    /// 还停在旧输入源」——表现就是图标显示「微」却仍在打英文，手动在系统菜单里重选一次才好。
-    /// 这里在切换后补一次相同选择，强制系统重建输入上下文；期间若用户又切了别的输入源就放弃，
-    /// 以免把后一次切换覆盖掉。
-    private func scheduleReassert(_ id: String) {
-        reassertWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard self != nil else { return }
-            guard TIS.current()?.id == id else { return }
-            _ = TIS.select(id: id)
+        // 切到输入法后，补一次「焦点提交」：macOS 的后台 TISSelectInputSource
+        // 不会让焦点 App 的输入上下文跟着换（见 FocusCommit.swift）
+        if TIS.isInputMethod(id: id) {
+            FocusCommit.run(previous: previousApp)
         }
-        reassertWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
     }
 
     /// 手动恢复：先切到另一个输入源再切回来，强制重建输入上下文

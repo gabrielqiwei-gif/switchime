@@ -102,9 +102,10 @@ Fn 键也一样，没有任何绕法。App 会检测 `IsSecureEventInputEnabled(
 ./build.sh          # 生成 SwitchIME.app，arm64 + x86_64，ad-hoc 签名
 ```
 
-源码两个文件：
+源码三个文件：
 
 - `Sources/InputSources.swift` — TIS 封装、轮换算法、标签生成（不依赖 AppKit，可单测）
+- `Sources/FocusCommit.swift` — 让第三方输入法真正被唤起的「焦点提交」
 - `Sources/main.swift` — 状态栏、全局热键（Carbon）、LaunchAgent、菜单
 
 ## 测试
@@ -150,15 +151,22 @@ swiftc -swift-version 5 Sources/InputSources.swift Tests/dynamic/main.swift \
 
 ## 故障排查：切过去了，但还是在打旧布局
 
-极少数情况下，macOS 已经切换了**选中的输入源**（菜单栏标签都变了），但你正在打字的 App 还
-持有旧的输入上下文，按键继续走上一个布局。第三方输入法（微信、搜狗等）比较容易出现，
-此时系统输入法菜单里那个 IME 的详情区会显示灰色的占位符。
+macOS 有个老毛病：后台 App 调用 `TISSelectInputSource` 切到第三方输入法（微信、搜狗等）后，
+菜单栏图标和系统状态都换了，但正在打字的 App 还持有旧的输入上下文 —— 按键继续走英文；
+系统输入法菜单里那个输入法只显示灰色省略号。Fn 键不好使多半也是同一个原因。
 
-SwitchIME 对此做了两件事：
+从 1.5.0 起，SwitchIME 在切到输入法后会做一次**焦点提交（focus commit）**：让自己短暂地成为
+活动 App（一个 3×3 的 key 面板），约 150ms 后把焦点还给原来的 App。App 被重新激活时会重建
+输入会话，输入法就真的被唤起了。你会看到菜单栏闪一下，这是预期的；如果当前前台是
+Spotlight / Raycast / Alfred 这类临时面板则会跳过，不会把它们关掉。
 
-- 每次切换后约 120ms 再选一次同一个输入源，催促 macOS 重建上下文（期间你又切了别的就跳过，
-  不会把后一次切换覆盖掉）
-- 菜单里提供**重新激活输入法**：先跳到另一个输入源再切回来，强制重新绑定。自动补救没生效时用它
+菜单里的**重新激活输入法**仍在：先跳到另一个输入源再切回来，自动提交被跳过时手动兜底。
+
+做法参考了 [macism](https://github.com/laishulu/macism) 和
+[flutterkage2k/mac_inputswitcher](https://github.com/flutterkage2k/mac_inputswitcher_260721)
+的 TemporaryWindow。macism 另外用一条 TSM 私有消息直达焦点 App（不抢焦点），但实测在
+NSApplication 进程里，这样切完之后 `TISCopyCurrentKeyboardInputSource()` 会一直返回旧值，
+SwitchIME 的状态轮询和轮换会乱套，所以这里用的是公开 API 的焦点提交路线。
 
 ## 已知限制
 

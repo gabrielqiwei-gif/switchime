@@ -11,7 +11,7 @@ MIN_MACOS="12.0"
 export TMPDIR="$PWD/.build/tmp"
 mkdir -p "$TMPDIR" "$PWD/.build/mc" "$PWD/.build/obj"
 
-SOURCES=(Sources/main.swift Sources/InputSources.swift)
+SOURCES=(Sources/main.swift Sources/InputSources.swift Sources/FocusCommit.swift)
 FLAGS=(-O -swift-version 5 -module-cache-path "$PWD/.build/mc" -framework Cocoa -framework Carbon)
 
 rm -rf "$APP"

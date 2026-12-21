@@ -65,6 +65,20 @@ enum TIS {
         return InputSourceInfo(id: id, name: name, label: baseLabel(id: id, name: name))
     }
 
+    /// 该输入源是不是输入法（而不是普通键盘布局）。
+    /// 输入法在后台 TISSelectInputSource 之后需要额外一次「焦点提交」（见 FocusCommit.swift）。
+    static func isInputMethod(id: String) -> Bool {
+        let filter: [String: Any] = [kTISPropertyInputSourceID as String: id]
+        guard let raw = TISCreateInputSourceList(filter as CFDictionary, false) else { return false }
+        let array = raw.takeRetainedValue()
+        guard CFArrayGetCount(array) > 0 else { return false }
+        let src = unsafeBitCast(CFArrayGetValueAtIndex(array, 0), to: TISInputSource.self)
+        guard let type = string(src, kTISPropertyInputSourceType) else { return false }
+        return type == (kTISTypeKeyboardInputMode as String)
+            || type == (kTISTypeKeyboardInputMethodWithoutModes as String)
+            || type == (kTISTypeKeyboardInputMethodModeEnabled as String)
+    }
+
     /// 按 id 现场解析输入源并切换。解析和切换在同一个作用域内完成，
     /// 即使这个输入法刚刚被删除，也只会拿到错误码，不会访问野指针。
     static func select(id: String) -> OSStatus {

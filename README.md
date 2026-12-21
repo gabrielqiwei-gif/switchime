@@ -119,6 +119,7 @@ Requires Xcode Command Line Tools (`xcode-select --install`).
 Layout:
 
 - `Sources/InputSources.swift` — TIS wrappers, cycling math, labels (no AppKit, unit-testable)
+- `Sources/FocusCommit.swift` — the focus commit that makes a third-party IME actually engage
 - `Sources/main.swift` — status item, global hotkey (Carbon), LaunchAgent, menu
 
 ## Test
@@ -161,17 +162,29 @@ Test a language without changing your system settings:
 
 ## Troubleshooting: switched, but still typing the old layout
 
-Very occasionally macOS updates the *selected* input source (the menu bar label changes) while the
-app you are typing in keeps its old input context — the keystrokes keep going to the previous
-layout. Third-party IMEs (WeChat, Sogou, …) are the usual suspects, and the system input menu may
-show a greyed-out placeholder for the IME while it happens.
+macOS has a long-standing quirk: when a background app calls `TISSelectInputSource` to switch to a
+third-party input method (WeChat, Sogou, …), the menu bar label changes and the system reports the
+new source, but the focused app keeps its old input context — keystrokes stay Latin, and the
+system input menu shows a grey ellipsis for the IME. It is the same bug that makes the Fn key
+feel unreliable.
 
-SwitchIME does two things about it:
+Since 1.5.0 SwitchIME does a **focus commit** after switching to an input method: it briefly makes
+itself the active app (with a 3×3 key panel) and, ~150 ms later, hands focus back to the app you
+were in. macOS rebuilds the input session when that app is re-activated, and the IME actually
+engages. You may see the menu bar flicker for those 150 ms — that is expected. The commit is
+skipped when Spotlight, Raycast or Alfred (or another non-regular app) is in front, so it will
+not dismiss those panels.
 
-- after every switch it re-selects the same source once, ~120 ms later, which nudges macOS into
-  rebinding the context (skipped if you switched again in the meantime)
-- the menu has **Re-activate Input Source**, which hops to another source and back, forcing a
-  proper rebind when the automatic nudge was not enough
+The menu also has **Re-activate Input Source**, which hops to another source and back — use it if
+the automatic commit was skipped.
+
+The approach is borrowed from [macism](https://github.com/laishulu/macism) and
+[flutterkage2k/mac_inputswitcher](https://github.com/flutterkage2k/mac_inputswitcher_260721)
+(their TemporaryWindow / focus commit). macism also uses a TSM message (a private API) to reach
+the focused app; that path avoids the focus blip, but we found that after such a switch
+`TISCopyCurrentKeyboardInputSource()` in an NSApplication process stays stale (it keeps reporting
+the old source), which breaks SwitchIME's own state tracking and cycling. So SwitchIME uses the
+public-API focus commit instead.
 
 ## Limitations
 
